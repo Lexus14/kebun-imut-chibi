@@ -81,36 +81,57 @@ body {
 
 	<script>
 (function(){
-const _fetch=window.fetch.bind(window);
-let _wasmPromise=null;
-function loadWasm(){if(!_wasmPromise)_wasmPromise=Promise.all([_fetch('index.wasm.part-aa').then(r=>r.arrayBuffer()),_fetch('index.wasm.part-ab').then(r=>r.arrayBuffer())]).then(([b1,b2])=>{const buf=new Uint8Array(b1.byteLength+b2.byteLength);buf.set(new Uint8Array(b1),0);buf.set(new Uint8Array(b2),b1.byteLength);return buf;});return _wasmPromise;}
-window.fetch=async function(url,...a){const u=String(url&&url.url?url.url:url);if(u.includes('index.wasm')&&!u.includes('.part')){const buf=await loadWasm();return new Response(buf,{status:200,headers:{'Content-Type':'application/wasm'}});}return _fetch(url,...a);};
-const OrigXHR=window.XMLHttpRequest;
-window.XMLHttpRequest=function(){
-  const xhr=new OrigXHR();
-  const origOpen=xhr.open.bind(xhr);
-  let url='';
-  xhr.open=function(m,u,...rest){url=String(u);return origOpen(m,u,...rest);};
-  const origSend=xhr.send.bind(xhr);
-  xhr.send=function(body){
-    if(url.includes('index.wasm')&&!url.includes('.part')){
-      loadWasm().then(buf=>{
-        Object.defineProperty(xhr,'response',{value:buf.buffer});
-        Object.defineProperty(xhr,'status',{value:200});
-        Object.defineProperty(xhr,'readyState',{value:4});
-        if(xhr.onprogress)xhr.onprogress({loaded:buf.byteLength,total:buf.byteLength,lengthComputable:true});
-        if(xhr.onreadystatechange)xhr.onreadystatechange();
-        if(xhr.onload)xhr.onload();
-      }).catch(e=>{if(xhr.onerror)xhr.onerror(e);});
+  var parts=['index.wasm.part-aa','index.wasm.part-ab'];
+  var cache=null;
+  function loadWasm(){
+    if(cache) return cache;
+    cache=Promise.all(parts.map(function(p){return fetch(p).then(function(r){return r.arrayBuffer();});}))
+      .then(function(bufs){
+        var total=bufs.reduce(function(a,b){return a+b.byteLength;},0);
+        var out=new Uint8Array(total); var off=0;
+        bufs.forEach(function(b){out.set(new Uint8Array(b),off);off+=b.byteLength;});
+        return out.buffer;
+      });
+    return cache;
+  }
+  var origFetch=window.fetch;
+  window.fetch=function(url,opts){
+    var u=(typeof url==='string')?url:(url&&url.url)||'';
+    if(u.indexOf('index.wasm')!==-1 && u.indexOf('.part-')===-1){
+      return loadWasm().then(function(buf){
+        return new Response(buf,{status:200,headers:{'Content-Type':'application/wasm'}});
+      });
+    }
+    return origFetch.apply(this,arguments);
+  };
+  var origOpen=XMLHttpRequest.prototype.open;
+  var origSend=XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open=function(method,url){ this._psUrl=url; return origOpen.apply(this,arguments); };
+  XMLHttpRequest.prototype.send=function(body){
+    var xhr=this;
+    if(xhr._psUrl && String(xhr._psUrl).indexOf('index.wasm')!==-1 && String(xhr._psUrl).indexOf('.part-')===-1){
+      loadWasm().then(function(buf){
+        Object.defineProperty(xhr,'readyState',{get:function(){return 4;}});
+        Object.defineProperty(xhr,'status',{get:function(){return 200;}});
+        Object.defineProperty(xhr,'response',{get:function(){return buf;}});
+        Object.defineProperty(xhr,'responseText',{get:function(){return '';}});
+        if(xhr.onreadystatechange) xhr.onreadystatechange();
+        if(xhr.onload) xhr.onload();
+        xhr.dispatchEvent(new Event('load'));
+        xhr.dispatchEvent(new Event('loadend'));
+      });
       return;
     }
-    return origSend(body);
+    return origSend.apply(this,arguments);
   };
-  return xhr;
-};
 })();
 </script>
-</head>
+
+
+	</head>
+	<body>
+
+	</head>
 	<body>
 		<canvas id="canvas">
 			Your browser does not support the canvas tag.
@@ -128,7 +149,7 @@ window.XMLHttpRequest=function(){
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":73056,"index.wasm":35376909},"focusCanvas":true,"gdextensionLibs":[]};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":8517952,"index.wasm":35376909},"focusCanvas":true,"gdextensionLibs":[]};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
